@@ -4,5 +4,6 @@ argon2-cffi
 pydantic-settings
 redis
 sqlmodel
-psycopg2-binary
+psycopg[binary]
 pyjwt
+pytest

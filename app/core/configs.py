@@ -20,7 +20,7 @@ class Settings(BaseSettings):
 
     # Database settings
     database_url: PostgresDsn = Field(
-        default=PostgresDsn("postgres://postgres:pass123@localhost:5432/split_smart"),
+        default=PostgresDsn("postgresql://postgres:pass123@localhost:5432/split_smart"),
         description="PostgreSQL connection string"
     )
     
