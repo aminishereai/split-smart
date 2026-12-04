@@ -55,7 +55,8 @@ def get_balance(session : Session , user_id : int):
 
 def get_debt_info(session: Session , user_id : int):
     my_groups = (select(UserGroupJunction.group_id).where(UserGroupJunction.user_id == user_id))
-    users_ids = (select(UserGroupJunction.user_id).where(col(UserGroupJunction.group_id).in_(my_groups) , UserGroupJunction.user_id != user_id))
+    # include the caller: their own balance is part of the settlement graph
+    users_ids = (select(UserGroupJunction.user_id).where(col(UserGroupJunction.group_id).in_(my_groups)).distinct())
     
     amt_owed_query = select(ExpenseSplit.user_id ,func.sum(ExpenseSplit.decided_amt).label("amount_owed")).where(col(ExpenseSplit.user_id).in_(users_ids)).group_by(col(ExpenseSplit.user_id)).subquery()
 
@@ -105,11 +106,13 @@ def simplify(session : Session , user_id : int) -> SimplifiedDebts:
     debt_infos = get_debt_info(session , user_id)
     balances = {}
     for row in debt_infos:
+        # positive = others owe this user, negative = this user owes others
+        # (same sign convention as services.calculate_balance)
         net_balance = (
-            (row.lended_amt or 0 )-
-            (row.paid_amt or 0 )-
-            (row.recived_amt or 0) +
-            (row.amount_owed or 0)
+            (row.lended_amt or 0 ) -
+            (row.amount_owed or 0) +
+            (row.paid_amt or 0 ) -
+            (row.recived_amt or 0)
         )
         balances[row.user_id] = net_balance
     
@@ -120,21 +123,8 @@ def simplify(session : Session , user_id : int) -> SimplifiedDebts:
 
     transfer_assigned = assign(creditors , debitors)
 
-    paying_transfer = filter_user_transfer(
-        user_id=user_id,
-        transfer=transfer_assigned
-    )
-
-    recieving_transfer = filter_user_transfer(
-        user_id=user_id,
-        transfer=transfer_assigned,
-        is_debitor=True
-    )
-
-    truncate = lambda transfers : [(transfer[1:]) for transfer in transfers]
-
-    you_owe : list[tuple[int ,Decimal]] = truncate(paying_transfer)
-    owed_to_you : list[tuple[int , Decimal]] = truncate(recieving_transfer)
+    you_owe : list[tuple[int , Decimal]] = filter_user_transfer(user_id , transfer_assigned , is_debitor=True)
+    owed_to_you : list[tuple[int , Decimal]] = filter_user_transfer(user_id , transfer_assigned)
 
     return SimplifiedDebts(
         you_owe=you_owe,
